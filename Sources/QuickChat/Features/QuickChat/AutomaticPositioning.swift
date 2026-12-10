@@ -1,0 +1,150 @@
+import AppKit
+
+/// Geometry only: no window titles, contents, Accessibility, or screen capture.
+enum OppositeSidePlacement {
+    static func appKitFrame(_ quartzFrame: CGRect, primaryTop: CGFloat) -> CGRect {
+        CGRect(x: quartzFrame.minX, y: primaryTop - quartzFrame.maxY,
+               width: quartzFrame.width, height: quartzFrame.height)
+    }
+
+    static func screenIndex(for frame: CGRect, screens: [CGRect]) -> Int? {
+        let areas = screens.map { screen -> CGFloat in
+            let overlap = screen.intersection(frame)
+            return overlap.isNull ? 0 : overlap.width * overlap.height
+        }
+        // Prefer the first display on ties, including mirrored displays with identical frames.
+        guard let index = areas.indices.max(by: { a, b in
+            areas[a] == areas[b] ? a > b : areas[a] < areas[b]
+        }), areas[index] > 0 else { return nil }
+        return index
+    }
+
+    static func origin(panel: CGRect, activeWindow: CGRect, screens: [CGRect],
+                       visibleFrames: [CGRect]) -> CGPoint? {
+        guard let index = screenIndex(for: panel, screens: screens),
+              index == screenIndex(for: activeWindow, screens: screens),
+              visibleFrames.indices.contains(index) else { return nil }
+        let visible = visibleFrames[index]
+        let margin: CGFloat = 16
+        let gap: CGFloat = 12
+        // A maximized panel has nowhere to move. A centered window has no opposite side.
+        guard panel.width > 0, panel.height > 0,
+              panel.width + 2 * margin < visible.width, panel.height <= visible.height,
+              abs(activeWindow.midX - visible.midX) > 24 else { return nil }
+        let right = activeWindow.maxX + gap
+        let left = activeWindow.minX - panel.width - gap
+        let candidates = activeWindow.midX < visible.midX ? [right, left] : [left, right]
+        // Do not move on top of the active window when a small display has no spare room.
+        guard let x = candidates.first(where: {
+            $0 >= visible.minX + margin && $0 + panel.width <= visible.maxX - margin
+        }) else { return nil }
+        let y = min(max(panel.minY, visible.minY), max(visible.minY, visible.maxY - panel.height))
+        return CGPoint(x: x, y: y)
+    }
+
+    /// Recover a manual frame after display removal or a resolution change.
+    static func restoredFrame(_ saved: CGRect, screens: [CGRect], visibleFrames: [CGRect]) -> CGRect {
+        let index = screenIndex(for: saved, screens: screens) ?? 0
+        guard visibleFrames.indices.contains(index) else { return saved }
+        let visible = visibleFrames[index]
+        var result = saved
+        result.size.width = min(result.width, visible.width)
+        result.size.height = min(result.height, visible.height)
+        result.origin.x = min(max(result.minX, visible.minX), visible.maxX - result.width)
+        result.origin.y = min(max(result.minY, visible.minY), visible.maxY - result.height)
+        return result
+    }
+}
+
+@MainActor
+final class AutomaticPositioning {
+    static let preferenceKey = "quickChat.automaticallyMoveAside"
+    private weak var panel: QuickChatPanel?
+    private var timer: Timer?
+    private var manualFrame: NSRect?
+    private let defaults: UserDefaults
+    private let autosaveName: String
+
+    init(defaults: UserDefaults = .standard, autosaveName: String = QuickChatPanel.autosaveName) {
+        self.defaults = defaults
+        self.autosaveName = autosaveName
+    }
+
+    var isEnabled: Bool { defaults.bool(forKey: Self.preferenceKey) }
+
+    func attach(to panel: QuickChatPanel) {
+        self.panel = panel
+        if isEnabled { start() }
+    }
+
+    func toggle() {
+        defaults.set(!isEnabled, forKey: Self.preferenceKey)
+        if isEnabled { start() } else { stop() }
+    }
+
+    private func start() {
+        guard let panel else { return }
+        if manualFrame == nil {
+            manualFrame = panel.unmaximizedFrame
+            // Keep the manual frame intact through maximize/reset and crashes as well.
+            if !autosaveName.isEmpty, !panel.isMaximized { panel.saveFrame(usingName: autosaveName) }
+            panel.beginAutomaticPositioning()
+        }
+        guard timer == nil, panel.isVisible else { return }
+        let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.moveAside() }
+        }
+        timer.tolerance = 0.08
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        moveAside()
+    }
+
+    func resume() {
+        if isEnabled { start() }
+    }
+
+    func pause() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Also used before the panel takes focus when shown with the global shortcut.
+    func moveAside(beforeShowing: Bool = false) {
+        guard isEnabled, let panel,
+              beforeShowing || (panel.isVisible && panel.isOnActiveSpace && !panel.isKeyWindow),
+              !panel.isMaximized, NSEvent.pressedMouseButtons == 0,
+              let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              pid != ProcessInfo.processInfo.processIdentifier,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]],
+              let primary = NSScreen.screens.first else { return }
+        // CGWindowList is front-to-back, including when switching windows in the same app.
+        let front = windows.first { window in
+            (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
+            (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 &&
+            ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
+        }
+        guard let bounds = front?[kCGWindowBounds as String] as? NSDictionary,
+              let quartzFrame = CGRect(dictionaryRepresentation: bounds),
+              quartzFrame.width >= 80, quartzFrame.height >= 80 else { return }
+        let screens = NSScreen.screens
+        let active = OppositeSidePlacement.appKitFrame(quartzFrame, primaryTop: primary.frame.maxY)
+        guard let origin = OppositeSidePlacement.origin(panel: panel.frame, activeWindow: active,
+                    screens: screens.map(\.frame), visibleFrames: screens.map(\.visibleFrame)),
+              abs(panel.frame.minX - origin.x) > 0.5 || abs(panel.frame.minY - origin.y) > 0.5 else { return }
+        // Sit beside the active window with a small gap. Never activate, reorder, or resize.
+        panel.setFrameOrigin(origin)
+    }
+
+    func stop() {
+        pause()
+        if let panel, let manualFrame {
+            let screens = NSScreen.screens
+            let restored = OppositeSidePlacement.restoredFrame(manualFrame,
+                screens: screens.map(\.frame), visibleFrames: screens.map(\.visibleFrame))
+            panel.endAutomaticPositioning(restoring: restored, autosaveName: autosaveName)
+        }
+        manualFrame = nil
+    }
+}

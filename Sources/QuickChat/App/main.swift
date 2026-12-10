@@ -2,6 +2,13 @@ import AppKit
 
 MainActor.assumeIsolated {
     #if DEBUG
+    if let fixture = ProcessInfo.processInfo.environment["QUICKCHAT_LIVE_FIXTURE"] {
+        PositioningLiveTest.run(fixturePath: fixture)
+    }
+    if ProcessInfo.processInfo.environment["QUICKCHAT_SELFTEST"] == "positioning" {
+        _ = NSApplication.shared
+        exit(PositioningSelfTest.run() ? 0 : 1)
+    }
     if ProcessInfo.processInfo.environment["QUICKCHAT_SELFTEST"] == "keymap" {
         exit(KeymapSelfTest.run() ? 0 : 1)
     }

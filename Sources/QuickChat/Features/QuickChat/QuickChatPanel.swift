@@ -19,6 +19,7 @@ final class QuickChatController: NSObject {
     private var panel: QuickChatPanel?
     private var webView: WKWebView?
     private var previousApp: NSRunningApplication?
+    let automaticPositioning = AutomaticPositioning()
     /// When the panel was last shown / last lost key, and until when a Space switch may not
     /// take its focus (see `spaceDidChange()`).
     private var shownAt: Date?
@@ -74,10 +75,12 @@ final class QuickChatController: NSObject {
             }
         }
         hiddenAt = nil
+        automaticPositioning.moveAside(beforeShowing: true)
         // Don't activate the app: activation is only a request since macOS 14, and after a
         // Space switch macOS hands focus on to another app (Finder, the full-screen app) and the
         // panel loses the keyboard. A non-activating panel takes key without it, like Spotlight.
         panel.makeKeyAndOrderFront(nil)
+        automaticPositioning.resume()
         panel.makeFirstResponder(webView)
         focusComposer()
         shownAt = .now
@@ -137,6 +140,7 @@ final class QuickChatController: NSObject {
     func hide(restoreFocus: Bool) {
         guard let panel, panel.isVisible else { return }
         keepFocusUntil = nil
+        automaticPositioning.pause()
         panel.orderOut(nil)
         hiddenAt = .now
         if restoreFocus { previousApp?.activate() }
@@ -144,6 +148,7 @@ final class QuickChatController: NSObject {
 
     /// Closes the panel and releases the web view (the sign-in session stays in the data store).
     func tearDown() {
+        automaticPositioning.stop()
         panel?.orderOut(nil)
         webView?.stopLoading()
         panel?.contentView = nil
@@ -194,6 +199,7 @@ final class QuickChatController: NSObject {
         panel.setFrameAutosaveName(QuickChatPanel.autosaveName)
 
         self.panel = panel
+        automaticPositioning.attach(to: panel)
         self.webView = webView
         webView.load(URLRequest(url: Self.chatURL))
         return panel
@@ -449,6 +455,8 @@ final class QuickChatPanel: NSPanel {
     /// keep the panel maximized; a relaunch doesn't, as the maximized frame is never autosaved.
     private var restoreFrame: NSRect?
     var isMaximized: Bool { restoreFrame != nil }
+    var unmaximizedFrame: NSRect { restoreFrame ?? frame }
+    private(set) var isAutomaticallyPositioned = false
     /// Set while the panel changes its own frame, so only user moves/resizes end the maximize.
     private var isSettingFrame = false
 
@@ -587,6 +595,22 @@ final class QuickChatPanel: NSPanel {
         if isMaximized { endMaximize() }
     }
 
+    func beginAutomaticPositioning() {
+        isAutomaticallyPositioned = true
+        setFrameAutosaveName("")
+    }
+
+    func endAutomaticPositioning(restoring frame: NSRect, autosaveName: String) {
+        isSettingFrame = true
+        defer { isSettingFrame = false }
+        isAutomaticallyPositioned = false
+        restoreFrame = nil
+        setFrame(frame, display: true)
+        setFrameAutosaveName(autosaveName)
+        if !autosaveName.isEmpty { saveFrame(usingName: autosaveName) }
+        updateZoomTooltip()
+    }
+
     /// Animated frame change that doesn't count as the user moving or resizing the panel.
     private func setOwnFrame(_ frame: NSRect) {
         isSettingFrame = true
@@ -597,8 +621,10 @@ final class QuickChatPanel: NSPanel {
     /// Leaves the maximized state as is (frame-wise) and resumes autosaving the current frame.
     private func endMaximize() {
         restoreFrame = nil
-        setFrameAutosaveName(Self.autosaveName)
-        saveFrame(usingName: Self.autosaveName)
+        if !isAutomaticallyPositioned {
+            setFrameAutosaveName(Self.autosaveName)
+            saveFrame(usingName: Self.autosaveName)
+        }
         updateZoomTooltip()
     }
 

@@ -60,6 +60,12 @@ final class QuickChatFeature: Feature {
             ActionMenuItem("Change Shortcut… (\(shortcut.displayString))") { [weak self] in self?.editShortcut() },
             ActionMenuItem("Sign Out of Quick Chat") { [weak self] in self?.chat.signOut() },
         ]
+        let moveAside = ActionMenuItem("Automatically Move Aside") { [weak self] in
+            self?.chat.automaticPositioning.toggle()
+        }
+        moveAside.state = chat.automaticPositioning.isEnabled ? .on : .off
+        moveAside.toolTip = "Sit beside the active window on this display when there is room. Turn off to restore your previous position."
+        items.insert(moveAside, at: 1)
         if takesMiniShortcut, let restart = showMini.restartMenuItem() { items.insert(restart, at: 0) }
         return items
     }

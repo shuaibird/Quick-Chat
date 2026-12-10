@@ -51,6 +51,24 @@ Two features, both off until you turn them on from the menu-bar icon. Your choic
 - Voice works; macOS asks for microphone access the first time.
 - It doesn't need the ChatGPT desktop app. If the new app isn't installed, the Show Mini options are simply unavailable and the rest works the same.
 
+#### Automatically move aside (optional)
+
+Turn on **Automatically Move Aside** in the menu-bar menu to keep the floating panel
+beside the window you're working in. A window on the left puts Quick Chat 12 points
+past its right edge; a window on the right puts it just before its left edge. The
+panel keeps its size and vertical position, adjusted to fit the visible display.
+
+- Works with one or more displays. It stays on its current display when you work on another.
+- Moves only when there is room beside the active window. Centered windows, full-width
+  windows, and displays with no spare space leave its position unchanged.
+- Pauses while you type in Quick Chat, drag a window, or maximize the panel. It does
+  not take keyboard focus. Hidden panels do not run the positioning timer.
+- Off by default. Turn it off to restore the previous manual frame. If that display
+  has been disconnected or made smaller, the restored frame fits an available display.
+- No Accessibility or Screen Recording permission is needed. It reads window bounds
+  and stacking order, not titles or contents. The frontmost normal window of the active
+  app is used as a best-effort indication of the active window.
+
 #### ChatGPT's own keyboard shortcuts work too
 
 chatgpt.com has built-in keyboard shortcuts, and they all reach the panel. Together they make the panel work almost like a standalone ChatGPT app, without touching the mouse:
@@ -205,6 +223,21 @@ up automatically.
 ## Not affiliated with OpenAI
 
 Quick Chat is an independent open-source project. It is not affiliated with, endorsed by or sponsored by OpenAI. ChatGPT is a trademark of OpenAI, used here only to describe what the app works with.
+
+## Positioning checks (contributors)
+
+```bash
+swift build
+QUICKCHAT_SELFTEST=positioning .build/debug/QuickChat
+QUICKCHAT_SELFTEST=keymap .build/debug/QuickChat
+bash scripts/test-positioning-live.sh
+```
+
+The positioning self-test covers single-display sizes, portrait and offset displays,
+mirrored geometry, no-room behavior, display removal, and frame restoration. The live
+check opens temporary native windows and closes them automatically; keep the desktop
+idle while it runs. It checks same-app window switching and, when available, a second
+physical display. Neither check uses a ChatGPT session or changes your shortcuts.
 
 ## Releasing (maintainers)
 
