@@ -4,6 +4,18 @@ import AppKit
 @MainActor
 final class FixtureDelegate: NSObject, NSApplicationDelegate {
     var windows: [NSWindow] = []
+    var popup: NSWindow?
+
+    func showSuggestions(above index: Int) {
+        let parent = windows[index].frame
+        let frame = CGRect(x: parent.minX + 100, y: parent.maxY - 250,
+                           width: parent.width - 200, height: 200)
+        let popup = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        popup.backgroundColor = .windowBackgroundColor
+        popup.orderFront(nil)
+        popup.setFrameOrigin(frame.origin)
+        self.popup = popup
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let screen = NSScreen.screens.first else { exit(1) }
@@ -23,12 +35,15 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate {
             window.setFrameOrigin(frame.origin)
             return window
         }
-        for (delay, index) in [(0.3, 0), (1.7, 1), (3.1, min(2, windows.count - 1))] {
+        for (delay, index) in [(0.3, 0), (2.1, 1), (3.9, min(2, windows.count - 1))] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
+                popup?.orderOut(nil)
                 NSApp.activate()
                 windows[index].makeKeyAndOrderFront(nil)
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [self] in showSuggestions(above: 0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [self] in showSuggestions(above: 1) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { NSApp.terminate(nil) }
     }
 }

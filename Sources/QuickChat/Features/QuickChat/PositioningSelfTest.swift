@@ -9,6 +9,35 @@ enum PositioningSelfTest {
             print("\(condition ? "PASS" : "FAIL") \(label)")
             if !condition { failures += 1 }
         }
+        typealias Window = PositioningWindowSelection.Window
+        let browserLeft = Window(id: 1, bounds: CGRect(x: 73, y: 30, width: 1244, height: 1188))
+        let browserRight = Window(id: 2, bounds: CGRect(x: 1317, y: 30, width: 1244, height: 1188))
+        let suggestions = Window(id: 3, bounds: CGRect(x: 190, y: 80, width: 960, height: 220))
+        check(PositioningWindowSelection.frontmost(in: [suggestions, browserLeft, browserRight]) == browserLeft,
+              "URL suggestions resolve to left browser window")
+        check(PositioningWindowSelection.frontmost(in: [browserLeft, browserRight]) == browserLeft,
+              "dismissing URL suggestions keeps the same target")
+        let rightSuggestions = Window(id: 4, bounds: CGRect(x: 1420, y: 80, width: 960, height: 220))
+        check(PositioningWindowSelection.frontmost(in: [rightSuggestions, browserRight, browserLeft]) == browserRight,
+              "URL suggestions resolve to right browser window")
+        let tooltip = Window(id: 5, bounds: CGRect(x: 83, y: 41, width: 66, height: 20))
+        check(PositioningWindowSelection.frontmost(in: [tooltip, browserLeft]) == browserLeft,
+              "tiny Chrome tooltips do not hide the underlying target")
+        check(PositioningWindowSelection.frontmost(in: [browserRight, browserLeft]) == browserRight,
+              "genuine same-app window switching still changes the target")
+        let overlapping = Window(id: 6, bounds: CGRect(x: 190, y: 80, width: 960, height: 800))
+        check(PositioningWindowSelection.frontmost(in: [overlapping, browserLeft]) == overlapping,
+              "ordinary tall foreground windows remain independent")
+        let shortDocument = Window(id: 9, bounds: CGRect(x: 190, y: 80, width: 600, height: 400))
+        check(PositioningWindowSelection.frontmost(in: [shortDocument, browserLeft]) == shortDocument,
+              "compact document windows are not mistaken for wide autocomplete overlays")
+        let lowerWindow = Window(id: 7, bounds: CGRect(x: 190, y: 500, width: 800, height: 400))
+        check(PositioningWindowSelection.frontmost(in: [lowerWindow, browserLeft]) == lowerWindow,
+              "small windows away from the top overlay region remain independent")
+        let standalone = Window(id: 8, bounds: CGRect(x: 190, y: 80, width: 960, height: 220))
+        check(PositioningWindowSelection.frontmost(in: [standalone]) == standalone,
+              "short standalone windows are not discarded without an enclosing parent")
+        check(PositioningWindowSelection.frontmost(in: []) == nil, "missing window list is safe")
         let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
         let visible = CGRect(x: 64, y: 0, width: 2496, height: 1416)
         let other = CGRect(x: -1920, y: 240, width: 1920, height: 1080)
@@ -137,7 +166,7 @@ enum PositioningSelfTest {
         check(window.frame == original && !window.isMaximized,
               "enabling while maximized still restores the original normal frame")
         window.orderOut(nil)
-        print("\(failures == 0 ? "PASS" : "FAIL") positioning suite: \(failures) failures")
+        print("Positioning suite: \(failures) failures")
         return failures == 0
     }
 }

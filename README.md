@@ -63,6 +63,8 @@ panel keeps its size and vertical position, adjusted to fit the visible display.
   windows, and displays with no spare space leave its position unchanged.
 - Pauses while you type in Quick Chat, drag a window, or maximize the panel. It does
   not take keyboard focus. Hidden panels do not run the positioning timer.
+- Short, wide overlays near the top of an enclosing window (such as address-bar
+  suggestions) use that window's bounds, so opening the overlay does not change sides.
 - Off by default. Turn it off to restore the previous manual frame. If that display
   has been disconnected or made smaller, the restored frame fits an available display.
 - No Accessibility or Screen Recording permission is needed. It reads window bounds

@@ -1,5 +1,31 @@
 import AppKit
 
+/// Core Graphics includes browser autocomplete popups among layer-zero windows.
+/// Resolve short overlays near the top of a larger same-app window to their parent.
+/// Bounds here use Quartz coordinates (origin at the top-left of the main display).
+enum PositioningWindowSelection {
+    struct Window: Equatable {
+        let id: CGWindowID
+        let bounds: CGRect
+    }
+
+    static func frontmost(in windows: [Window]) -> Window? {
+        let usable = windows.filter { $0.bounds.width >= 80 && $0.bounds.height >= 80 }
+        guard var selected = usable.first else { return nil }
+        for parent in usable.dropFirst() {
+            let overlay = selected.bounds
+            let frame = parent.bounds
+            guard overlay.width >= overlay.height * 2,
+                  overlay.height <= frame.height / 2,
+                  overlay.minY - frame.minY >= -8,
+                  overlay.minY - frame.minY <= 120,
+                  frame.insetBy(dx: -8, dy: -8).contains(overlay) else { continue }
+            selected = parent
+        }
+        return selected
+    }
+}
+
 /// Geometry only: no window titles, contents, Accessibility, or screen capture.
 enum OppositeSidePlacement {
     static func appKitFrame(_ quartzFrame: CGRect, primaryTop: CGFloat) -> CGRect {
@@ -119,17 +145,20 @@ final class AutomaticPositioning {
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]],
               let primary = NSScreen.screens.first else { return }
-        // CGWindowList is front-to-back, including when switching windows in the same app.
-        let front = windows.first { window in
-            (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
-            (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 &&
-            ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
+        // Keep stacking order for genuine same-app window switches, while resolving
+        // URL autocomplete overlays to their enclosing window before choosing a side.
+        let candidates = windows.compactMap { window -> PositioningWindowSelection.Window? in
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
+                  let id = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return .init(id: id, bounds: frame)
         }
-        guard let bounds = front?[kCGWindowBounds as String] as? NSDictionary,
-              let quartzFrame = CGRect(dictionaryRepresentation: bounds),
-              quartzFrame.width >= 80, quartzFrame.height >= 80 else { return }
+        guard let selected = PositioningWindowSelection.frontmost(in: candidates) else { return }
         let screens = NSScreen.screens
-        let active = OppositeSidePlacement.appKitFrame(quartzFrame, primaryTop: primary.frame.maxY)
+        let active = OppositeSidePlacement.appKitFrame(selected.bounds, primaryTop: primary.frame.maxY)
         guard let origin = OppositeSidePlacement.origin(panel: panel.frame, activeWindow: active,
                     screens: screens.map(\.frame), visibleFrames: screens.map(\.visibleFrame)),
               abs(panel.frame.minX - origin.x) > 0.5 || abs(panel.frame.minY - origin.y) > 0.5 else { return }

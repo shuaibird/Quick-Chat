@@ -29,6 +29,7 @@ enum PositioningLiveTest {
             do { try fixture.run() } catch { print("FAIL fixture launch: \(error)"); exit(1) }
         }
         var failures = 0
+        var rightSideX: CGFloat?
         var leftSideX: CGFloat?
         func frontBounds() -> CGRect? {
             let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -46,17 +47,26 @@ enum PositioningLiveTest {
                 print("  panel=\(chat.frame) visible=\(chat.isVisible) onSpace=\(chat.isOnActiveSpace) key=\(chat.isKeyWindow)")
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             check(frontBounds().map { abs(chat.frame.minX - ($0.maxX + 12)) < 1 } == true,
                   "live left window places chat 12 pt beyond its right edge")
             check(!chat.isKeyWindow, "automatic move does not steal keyboard focus")
+            rightSideX = chat.frame.minX
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.7) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            check(rightSideX == chat.frame.minX, "left browser-style suggestions do not move chat onto active window")
+            check(frontBounds().map { $0.height <= 200 } == true, "left suggestions are actually the topmost layer-zero window")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
             check(frontBounds().map { abs(chat.frame.maxX - ($0.minX - 12)) < 1 } == true,
                   "live right window in SAME app places chat 12 pt before its left edge")
             leftSideX = chat.frame.minX
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.6) {
+            check(leftSideX == chat.frame.minX, "right browser-style suggestions do not move chat onto active window")
+            check(frontBounds().map { $0.height <= 200 } == true, "right suggestions are actually the topmost layer-zero window")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.8) {
             if NSScreen.screens.count > 1 {
                 check(leftSideX == chat.frame.minX,
                       "live other monitor leaves floating chat on its original monitor")
