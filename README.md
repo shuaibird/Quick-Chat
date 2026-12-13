@@ -65,6 +65,9 @@ panel keeps its size and vertical position, adjusted to fit the visible display.
   not take keyboard focus. Hidden panels do not run the positioning timer.
 - Short, wide overlays near the top of an enclosing window (such as address-bar
   suggestions) use that window's bounds, so opening the overlay does not change sides.
+- Clicks and app activation trigger an update after a short focus-settling delay.
+  An adaptive fallback covers keyboard changes; when idle, full window scans occur
+  roughly once every two seconds. Hiding Quick Chat removes its event monitors too.
 - Off by default. Turn it off to restore the previous manual frame. If that display
   has been disconnected or made smaller, the restored frame fits an available display.
 - No Accessibility or Screen Recording permission is needed. It reads window bounds
@@ -233,6 +236,9 @@ swift build
 QUICKCHAT_SELFTEST=positioning .build/debug/QuickChat
 QUICKCHAT_SELFTEST=keymap .build/debug/QuickChat
 bash scripts/test-positioning-live.sh
+# Optional optimized-build timing probe; simulated interaction signals exercise
+# the same handler used by mouse-up and app-activation events:
+QUICKCHAT_BENCHMARK=1 QUICKCHAT_SIMULATE_INTERACTION=1 bash scripts/test-positioning-live.sh
 ```
 
 The positioning self-test covers single-display sizes, portrait and offset displays,

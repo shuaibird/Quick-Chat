@@ -3,8 +3,10 @@
 # No ChatGPT session, global shortcut registration, or real preferences are used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build
-BIN_DIR="$(swift build --show-bin-path)"
+FLAGS=()
+if [ "${QUICKCHAT_BENCHMARK:-0}" = "1" ]; then FLAGS=(-c release -Xswiftc -DPOSITIONING_BENCHMARK); fi
+swift build "${FLAGS[@]}"
+BIN_DIR="$(swift build "${FLAGS[@]}" --show-bin-path)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/quickchat-positioning.XXXXXX")"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 FIXTURE="$TEST_ROOT/Positioning Fixture.app"
@@ -21,4 +23,4 @@ cat > "$FIXTURE/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$FIXTURE"
-QUICKCHAT_LIVE_FIXTURE="$FIXTURE" "$BIN_DIR/QuickChat"
+QUICKCHAT_LIVE_TIMING_LOG="$TEST_ROOT/timing.json" QUICKCHAT_LIVE_FIXTURE="$FIXTURE" "$BIN_DIR/QuickChat"

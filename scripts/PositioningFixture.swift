@@ -40,6 +40,15 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate {
                 popup?.orderOut(nil)
                 NSApp.activate()
                 windows[index].makeKeyAndOrderFront(nil)
+                if CommandLine.arguments.count > 1, index < 2 {
+                    let frame = windows[index].frame
+                    let sample: [String: Any] = ["time": ProcessInfo.processInfo.systemUptime,
+                        "side": index == 0 ? "right" : "left",
+                        "edge": index == 0 ? frame.maxX + 12 : frame.minX - 12]
+                    if let data = try? JSONSerialization.data(withJSONObject: sample) {
+                        try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .atomic)
+                    }
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [self] in showSuggestions(above: 0) }

@@ -87,13 +87,22 @@ final class AutomaticPositioning {
     static let preferenceKey = "quickChat.automaticallyMoveAside"
     private weak var panel: QuickChatPanel?
     private var timer: Timer?
+    private var clickMonitor: Any?
+    private var activationObserver: NSObjectProtocol?
+    private var pendingReposition: DispatchWorkItem?
     private var manualFrame: NSRect?
     private let defaults: UserDefaults
     private let autosaveName: String
+    private let keyboardEventAge: () -> TimeInterval
+    private var lastWindowScan: TimeInterval = -.infinity
 
-    init(defaults: UserDefaults = .standard, autosaveName: String = QuickChatPanel.autosaveName) {
+    init(defaults: UserDefaults = .standard, autosaveName: String = QuickChatPanel.autosaveName,
+         keyboardEventAge: @escaping () -> TimeInterval = {
+             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+         }) {
         self.defaults = defaults
         self.autosaveName = autosaveName
+        self.keyboardEventAge = keyboardEventAge
     }
 
     var isEnabled: Bool { defaults.bool(forKey: Self.preferenceKey) }
@@ -117,13 +126,51 @@ final class AutomaticPositioning {
             panel.beginAutomaticPositioning()
         }
         guard timer == nil, panel.isVisible else { return }
+        // Events handle clicks/app switches promptly; polling also catches keyboard
+        // switches between windows in the same app, without monitoring keystrokes.
         let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.moveAside() }
+            MainActor.assumeIsolated { self?.checkFallback() }
         }
         timer.tolerance = 0.08
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .rightMouseUp]) { [weak self] _ in
+            // AppKit delivers global event-monitor handlers on the main thread.
+            MainActor.assumeIsolated { self?.windowInteractionOccurred() }
+        }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowInteractionOccurred() }
+        }
         moveAside()
+    }
+
+    func windowInteractionOccurred() {
+        // Let the clicked window finish becoming frontmost before reading stacking order.
+        guard timer != nil, pendingReposition == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingReposition = nil
+            guard self.timer != nil else { return }
+            self.moveAside()
+        }
+        pendingReposition = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: work)
+    }
+
+    private func checkFallback() {
+        // Only a timestamp is read, never key codes or typed text. Keep keyboard
+        // switches covered at the old rate; idle window-list scans are much rarer.
+        guard let panel, panel.isVisible, !panel.isKeyWindow, panel.isOnActiveSpace,
+              !panel.isMaximized else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard Self.needsFallback(now: now, lastScan: lastWindowScan, keyAge: keyboardEventAge()) else { return }
+        moveAside()
+    }
+
+    static func needsFallback(now: TimeInterval, lastScan: TimeInterval, keyAge: TimeInterval) -> Bool {
+        keyAge < 0.6 || now - lastScan >= 2
     }
 
     func resume() {
@@ -131,8 +178,14 @@ final class AutomaticPositioning {
     }
 
     func pause() {
+        pendingReposition?.cancel()
+        pendingReposition = nil
         timer?.invalidate()
         timer = nil
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
     }
 
     /// Also used before the panel takes focus when shown with the global shortcut.
@@ -156,6 +209,7 @@ final class AutomaticPositioning {
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
             return .init(id: id, bounds: frame)
         }
+        lastWindowScan = ProcessInfo.processInfo.systemUptime
         guard let selected = PositioningWindowSelection.frontmost(in: candidates) else { return }
         let screens = NSScreen.screens
         let active = OppositeSidePlacement.appKitFrame(selected.bounds, primaryTop: primary.frame.maxY)

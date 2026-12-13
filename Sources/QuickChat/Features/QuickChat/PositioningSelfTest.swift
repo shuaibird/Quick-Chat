@@ -9,6 +9,12 @@ enum PositioningSelfTest {
             print("\(condition ? "PASS" : "FAIL") \(label)")
             if !condition { failures += 1 }
         }
+        check(!AutomaticPositioning.needsFallback(now: 10, lastScan: 9.7, keyAge: 5),
+              "idle fallback skips expensive window scans")
+        check(AutomaticPositioning.needsFallback(now: 10, lastScan: 9.7, keyAge: 0.1),
+              "recent keyboard activity retains fallback coverage")
+        check(AutomaticPositioning.needsFallback(now: 10, lastScan: 8, keyAge: 5),
+              "idle fallback still detects programmatic window changes")
         typealias Window = PositioningWindowSelection.Window
         let browserLeft = Window(id: 1, bounds: CGRect(x: 73, y: 30, width: 1244, height: 1188))
         let browserRight = Window(id: 2, bounds: CGRect(x: 1317, y: 30, width: 1244, height: 1188))

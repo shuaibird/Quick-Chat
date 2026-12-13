@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || POSITIONING_BENCHMARK
 import AppKit
 
 @MainActor
@@ -16,11 +16,35 @@ enum PositioningLiveTest {
                                                       width: 420, height: 560))
         chat.setFrameOrigin(CGPoint(x: visible.midX - 210, y: visible.minY + 40))
         let original = chat.frame
-        let tracker = AutomaticPositioning(defaults: defaults, autosaveName: "")
+        let tracker = AutomaticPositioning(defaults: defaults, autosaveName: "", keyboardEventAge: { 0 })
         tracker.attach(to: chat)
         let fixture = Process()
         fixture.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         fixture.arguments = ["-W", "-n", fixturePath]
+        let timingPath = ProcessInfo.processInfo.environment["QUICKCHAT_LIVE_TIMING_LOG"]
+        if let timingPath { fixture.arguments! += ["--args", timingPath] }
+        var measured = Set<Double>()
+        var signalled = Set<Double>()
+        let timingTimer = timingPath.map { path in
+            Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                          let sample = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                          let time = sample["time"] as? Double, !measured.contains(time),
+                          let edge = sample["edge"] as? Double,
+                          let side = sample["side"] as? String else { return }
+                    if ProcessInfo.processInfo.environment["QUICKCHAT_SIMULATE_INTERACTION"] == "1",
+                       signalled.insert(time).inserted {
+                        tracker.windowInteractionOccurred()
+                    }
+                    let actual = side == "right" ? chat.frame.minX : chat.frame.maxX
+                    guard abs(actual - edge) < 1 else { return }
+                    measured.insert(time)
+                    let ms = (ProcessInfo.processInfo.systemUptime - time) * 1000
+                    print(String(format: "TIMING window switch to %@: %.1f ms", side, ms))
+                }
+            }
+        }
         // Launch after this test app finishes launching, so its initial activation
         // cannot arrive late and steal focus back from the fixture.
         DispatchQueue.main.async {
@@ -83,6 +107,7 @@ enum PositioningLiveTest {
             check(chat.isVisible && chat.level == .floating && !chat.hidesOnDeactivate,
                   "floating and always-visible behavior preserved")
             chat.orderOut(nil)
+            timingTimer?.invalidate()
             defaults.removePersistentDomain(forName: suite)
             if fixture.isRunning { fixture.terminate() }
             previousApp?.activate()

@@ -1,6 +1,11 @@
 import AppKit
 
 MainActor.assumeIsolated {
+    #if POSITIONING_BENCHMARK
+    if let fixture = ProcessInfo.processInfo.environment["QUICKCHAT_LIVE_FIXTURE"] {
+        PositioningLiveTest.run(fixturePath: fixture)
+    }
+    #endif
     #if DEBUG
     if let fixture = ProcessInfo.processInfo.environment["QUICKCHAT_LIVE_FIXTURE"] {
         PositioningLiveTest.run(fixturePath: fixture)
