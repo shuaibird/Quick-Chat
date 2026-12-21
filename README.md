@@ -2,7 +2,7 @@
 
 **The ⌥Space chat bar we all loved in ChatGPT Classic, brought to the new ChatGPT app.**
 
-Press ⌥Space anywhere on your Mac, ask a quick question, and get a plain ChatGPT chat in a small floating panel: no agent task, and (for now) no Work or Codex usage.
+Press ⌥Space anywhere on your Mac, ask a quick question, and get a plain ChatGPT chat in a small floating panel: no agent task, and on Instant, nothing taken from your shared ChatGPT and Codex usage allowance.
 
 Quick Chat is a small menu-bar app for macOS. It works alongside the new ChatGPT desktop app (and frees ⌥Space from its Mini shortcut), but it doesn't need it: without any ChatGPT app installed, it runs on its own as a standalone quick chat.
 
@@ -20,11 +20,13 @@ The new ChatGPT desktop app (Chat, Work and Codex) works differently:
 - **The experimental Popout Window** (Settings → Experimental features) also starts Work/Codex agent tasks.
 - **Plain chat is only reachable inside the app window.** There is no system-wide shortcut to it.
 
-That matters because, today, the two kinds of usage are metered differently. Work and Codex share one usage allowance with a 5-hour window and a weekly limit, while Chat has its own model availability and message limits ([OpenAI: Managing usage in Work and Codex](https://help.openai.com/en/articles/20001516)). A quick question asked through Mini counts against the agent allowance you may want to keep for real tasks.
+That matters for usage. Starting December 2026, OpenAI is bringing Chat and Work together, and Plus, Pro and Business plans get one usage allowance shared across ChatGPT and Codex (live on Pro and Business, rolling out to Plus). In OpenAI's words, "Activity in ChatGPT and Codex counts toward your usage allowance", including "using higher reasoning or advanced models, using Voice, and generating images." There is one exception:
 
-#### Announced, not yet live (November 2026)
+> "Text chats on Instant are unlimited, subject to abuse safeguards, and don't count toward your allowance, even when you search the web, ask questions about uploaded files, or use Python."
+>
+> — [OpenAI: Understanding ChatGPT and Codex shared usage limits](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits)
 
-OpenAI has told users (by email) that it plans to combine Chat and Work, and to replace the separate limits with one allowance shared by ChatGPT and Codex. Instant won't count against it. Neither change has a date yet. Once the shared allowance is live, only Instant answers in Quick Chat stay off it, and Quick Chat's main value becomes ⌥Space for a plain chat.
+So a quick question asked through Mini, as an agent task, uses the same allowance you may want to keep for real work, while a text chat on Instant in Quick Chat doesn't. A chat started on Instant still uses the allowance for any step where ChatGPT switches to higher reasoning or generates an image ([OpenAI: Bringing Chat and Work together in ChatGPT](https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt)).
 
 Why not just keep using ChatGPT Classic? Its chat bar is great, but Classic is going away:
 
@@ -192,7 +194,7 @@ up automatically.
 - The Show Mini command id (`openAvatarOverlay`) is undocumented. A ChatGPT update may rename it, and the shortcut handling would stop working until Quick Chat is updated.
 - ChatGPT must restart before a shortcut change takes effect.
 
-**The usage benefit will narrow** once OpenAI's planned shared allowance goes live (see [Announced, not yet live](#announced-not-yet-live-november-2026)). Only Instant answers will stay off it.
+**Only Instant is free of the usage allowance.** Under OpenAI's shared ChatGPT and Codex allowance (see [Why this exists](#why-this-exists)), text chats on Instant don't count; higher reasoning, other models, Voice and image generation do, in Quick Chat as anywhere else.
 
 **Ad-hoc signed.** The release isn't signed with an Apple Developer ID or notarized. macOS treats each new build as a different app, so permissions such as microphone access must be granted again after every update.
 
