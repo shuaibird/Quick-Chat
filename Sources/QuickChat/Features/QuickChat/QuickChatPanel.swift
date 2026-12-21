@@ -56,6 +56,13 @@ final class QuickChatController: NSObject {
 
     func show() {
         let panel = self.panel ?? makePanel()
+        // Reopening with the pointer on another screen: bring the panel to that screen.
+        if !panel.isVisible || !panel.isOnActiveSpace {
+            let mouse = NSEvent.mouseLocation
+            if let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) {
+                panel.move(to: target)
+            }
+        }
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
         if let webView {
@@ -446,7 +453,8 @@ final class QuickChatPanel: NSPanel {
     private var zoomButtonOrigin: NSPoint?
 
     /// The user's frame from before maximizing; non-nil while maximized. Hiding and showing
-    /// keep the panel maximized; a relaunch doesn't, as the maximized frame is never autosaved.
+    /// keep the panel maximized (on whichever screen it reopens on); a relaunch doesn't, as the
+    /// maximized frame is never autosaved.
     private var restoreFrame: NSRect?
     var isMaximized: Bool { restoreFrame != nil }
     /// Set while the panel changes its own frame, so only user moves/resizes end the maximize.
@@ -587,16 +595,55 @@ final class QuickChatPanel: NSPanel {
         if isMaximized { endMaximize() }
     }
 
-    /// Animated frame change that doesn't count as the user moving or resizing the panel.
-    private func setOwnFrame(_ frame: NSRect) {
+    /// Moves the panel to `target` at the same relative spot it had on its own screen, so a
+    /// panel near a corner stays near that corner. A maximized panel fills `target`.
+    func move(to target: NSScreen) {
+        // The screen holding most of the panel, found from the frame rather than `screen`, as the
+        // panel is hidden here. None if it's on no screen (e.g. its display was unplugged).
+        let normal = restoreFrame ?? frame
+        func overlap(_ screen: NSScreen) -> CGFloat {
+            let shared = screen.frame.intersection(normal)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        let current = NSScreen.screens.filter { overlap($0) > 0 }.max { overlap($0) < overlap($1) }
+        guard current?.frame != target.frame else { return }
+        // On no screen: center it, as if it were centered on its own screen.
+        let from = current?.visibleFrame ?? normal.insetBy(dx: -1, dy: -1)
+        if let restoreFrame {
+            self.restoreFrame = Self.frame(restoreFrame, movedFrom: from, to: target.visibleFrame)
+            setOwnFrame(target.visibleFrame, animate: false)
+        } else {
+            setOwnFrame(Self.frame(frame, movedFrom: from, to: target.visibleFrame), animate: false)
+        }
+    }
+
+    /// `frame` moved from the `from` area to the `to` area, keeping its relative position in the
+    /// free space around it (left edge stays left, middle stays middle) and shrunk to fit `to`.
+    static func frame(_ frame: NSRect, movedFrom from: NSRect, to: NSRect) -> NSRect {
+        func fraction(_ offset: CGFloat, _ free: CGFloat) -> CGFloat {
+            free > 0 ? min(max(offset / free, 0), 1) : 0
+        }
+        let width = min(frame.width, to.width)
+        let height = min(frame.height, to.height)
+        let x = fraction(frame.minX - from.minX, from.width - frame.width)
+        let y = fraction(frame.minY - from.minY, from.height - frame.height)
+        return NSRect(x: (to.minX + x * (to.width - width)).rounded(),
+                      y: (to.minY + y * (to.height - height)).rounded(), width: width, height: height)
+    }
+
+    /// A frame change that doesn't count as the user moving or resizing the panel.
+    private func setOwnFrame(_ frame: NSRect, animate: Bool = true) {
         isSettingFrame = true
         defer { isSettingFrame = false }
-        setFrame(frame, display: true, animate: true)
+        setFrame(frame, display: true, animate: animate)
     }
 
     /// Leaves the maximized state as is (frame-wise) and resumes autosaving the current frame.
     private func endMaximize() {
         restoreFrame = nil
+        // Setting the autosave name moves the panel to the frame saved under it, which is stale
+        // if the panel moved while maximized (to another screen, or by the user): drop it first.
+        NSWindow.removeFrame(usingName: Self.autosaveName)
         setFrameAutosaveName(Self.autosaveName)
         saveFrame(usingName: Self.autosaveName)
         updateZoomTooltip()
