@@ -641,6 +641,9 @@ final class QuickChatPanel: NSPanel {
     /// Leaves the maximized state as is (frame-wise) and resumes autosaving the current frame.
     private func endMaximize() {
         restoreFrame = nil
+        // Setting the autosave name moves the panel to the frame saved under it, which is stale
+        // if the panel moved while maximized (to another screen, or by the user): drop it first.
+        NSWindow.removeFrame(usingName: Self.autosaveName)
         setFrameAutosaveName(Self.autosaveName)
         saveFrame(usingName: Self.autosaveName)
         updateZoomTooltip()
